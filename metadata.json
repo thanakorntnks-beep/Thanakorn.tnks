@@ -1,0 +1,6 @@
+{
+  "name": "ระบบบันทึกและบริหารค่าใช้จ่ายโครงการ (Expense Management)",
+  "description": "ระบบบันทึกและบริหารค่าใช้จ่ายโครงการ ก่อสร้างและควบคุมงบประมาณ เชื่อมต่อ Google Sheets และ Google Apps Script พร้อมแดชบอร์ดตรวจสอบคุณภาพข้อมูลและรายงานบัญชี",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบบันทึกและบริหารค่าใช้จ่ายโครงการ (Expense Management)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <!-- Chart.js for executive dashboards -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-title">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 21h18M3 7v14M21 7v14M6 11h12M6 15h12M6 7l6-4 6 4" />
+          </svg>
+          <span>EXPENSE PRO</span>
+        </div>
+        <div class="brand-sub">ระบบควบคุมต้นทุน & ค่าใช้จ่ายโครงการ</div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <a class="nav-item active" onclick="switchPage('dashboard')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+          <span>แดชบอร์ด (Dashboard)</span>
+        </a>
+
+        <a class="nav-item" onclick="switchPage('new-expense')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>บันทึกค่าใช้จ่าย (New)</span>
+        </a>
+
+        <a class="nav-item" onclick="switchPage('transactions')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+          <span>รายการธุรกรรม (Summary)</span>
+        </a>
+
+        <a class="nav-item" onclick="switchPage('reports')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>รายงานสรุป (Reports)</span>
+        </a>
+
+        <a class="nav-item" onclick="switchPage('master-data')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>ข้อมูลหลัก (Master DATA)</span>
+        </a>
+
+        <a class="nav-item" onclick="switchPage('data-quality')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>ตรวจสอบคุณภาพข้อมูล</span>
+          <span class="nav-badge" id="qualityIssueBadge" style="display:none;">0</span>
+        </a>
+
+        <a class="nav-item" onclick="switchPage('settings')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>ตั้งค่าระบบ (Settings)</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div>Google Sheets Database</div>
+        <div style="opacity: 0.7;">Sheets: Summary, DATA, AUDIT</div>
+      </div>
+    </aside>
+
+    <!-- Main Wrapper -->
+    <main class="main-wrapper">
+      <!-- Topbar Header -->
+      <header class="topbar">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <button class="menu-btn" onclick="toggleSidebar()">☰</button>
+          <h1 class="topbar-title" id="pageHeaderTitle">แดชบอร์ดภาพรวมค่าใช้จ่าย</h1>
+        </div>
+
+        <div class="topbar-right">
+          <div class="user-badge">
+            <span id="userEmailDisplay">กำลังโหลด...</span>
+            <span class="role-tag">ADMIN</span>
+          </div>
+
+          <button class="btn-refresh" onclick="refreshCurrentPage()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span>รีเฟรช</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Content Views -->
+      <div class="content-area">
+
+        <!-- ================= PAGE 1: DASHBOARD ================= -->
+        <div id="page-dashboard" class="page-view">
+          <!-- Global Filter Bar -->
+          <div class="card">
+            <div class="card-body" style="padding:16px 20px;">
+              <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) 120px; gap:12px; align-items:end;">
+                <div>
+                  <label class="form-label" style="font-size:12px;">ตั้งแต่วันที่</label>
+                  <input type="date" class="form-control" id="dashFilterDateFrom" style="height:36px; font-size:13px;">
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:12px;">ถึงวันที่</label>
+                  <input type="date" class="form-control" id="dashFilterDateTo" style="height:36px; font-size:13px;">
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:12px;">โครงการ / ไซต์งาน</label>
+                  <select class="form-control" id="dashFilterSite" style="height:36px; font-size:13px;">
+                    <option value="">ทั้งหมดทุกไซต์</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:12px;">ประเภทเอกสาร</label>
+                  <select class="form-control" id="dashFilterBillType" style="height:36px; font-size:13px;">
+                    <option value="">ทุกประเภท</option>
+                    <option value="TAX BILL">TAX BILL</option>
+                    <option value="CASH BILL">CASH BILL</option>
+                  </select>
+                </div>
+                <div>
+                  <button class="btn btn-primary" onclick="loadDashboard()" style="height:36px; width:100%; font-size:13px;">
+                    กรองข้อมูล
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Main KPI Cards -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span class="kpi-label">ยอดรวมค่าใช้จ่าย (รวม VAT)</span>
+              <span class="kpi-value" id="kpiTotalGross">฿0.00</span>
+              <span class="kpi-sub" id="kpiDocCount">0 รายการเอกสาร</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">ยอดค่าใช้จ่ายก่อน VAT</span>
+              <span class="kpi-value" id="kpiTotalNet">฿0.00</span>
+              <span class="kpi-sub">ฐานภาษีปันส่วนตามหมวด</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">ภาษีมูลค่าเพิ่ม (VAT 7%)</span>
+              <span class="kpi-value" id="kpiTotalVat">฿0.00</span>
+              <span class="kpi-sub" id="kpiTaxBillCount">TAX BILL 0 ใบ</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">เฉลี่ยต่อเอกสาร</span>
+              <span class="kpi-value" id="kpiAvgPerDoc">฿0.00</span>
+              <span class="kpi-sub" id="kpiUniqueCounts">0 ไซต์งาน / 0 ผู้ขาย</span>
+            </div>
+          </div>
+
+          <!-- Charts Row 1 -->
+          <div style="display:grid; grid-template-columns: 2fr 1fr; gap:20px; margin-bottom:24px;">
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-header"><span class="card-title">แนวโน้มค่าใช้จ่ายรายเดือน (Monthly Expense Trend)</span></div>
+              <div class="card-body">
+                <canvas id="monthlyTrendChart" height="230"></canvas>
+              </div>
+            </div>
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-header"><span class="card-title">สัดส่วน TAX BILL vs CASH BILL</span></div>
+              <div class="card-body">
+                <canvas id="billTypePieChart" height="230"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Charts Row 2 -->
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px; margin-bottom:24px;">
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-header"><span class="card-title">ค่าใช้จ่ายแยกตามโครงการ / ไซต์งาน (By Site)</span></div>
+              <div class="card-body">
+                <canvas id="siteExpenseChart" height="260"></canvas>
+              </div>
+            </div>
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-header"><span class="card-title">สัดส่วนตามหมวดค่าใช้จ่าย (By Category)</span></div>
+              <div class="card-body">
+                <canvas id="categoryExpenseChart" height="260"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Top Vendors Table / Chart -->
+          <div class="card">
+            <div class="card-header"><span class="card-title">10 อันดับผู้ขาย / ร้านค้าที่มียอดสั่งซื้อสูงสุด (Top Vendors)</span></div>
+            <div class="card-body">
+              <canvas id="topVendorsChart" height="200"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= PAGE 2: NEW EXPENSE FORM ================= -->
+        <div id="page-new-expense" class="page-view" style="display:none;">
+          <form id="newExpenseForm" onsubmit="handleSaveExpense(event)">
+            <input type="hidden" id="editRecordId" value="">
+            <div class="expense-layout">
+              <!-- Left: Form Sections -->
+              <div>
+                <!-- Section 1: ข้อมูลเอกสาร -->
+                <div class="card">
+                  <div class="card-header">
+                    <span class="card-title">ข้อมูลเอกสาร (Document Information)</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label required">วันที่ (Date)</label>
+                        <input type="date" class="form-control" id="expDate" required>
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label required">ประเภทเอกสาร (Type)</label>
+                        <select class="form-control" id="expBillType" required onchange="calculateFinancials()">
+                          <option value="TAX BILL">TAX BILL (ใบกำกับภาษี)</option>
+                          <option value="CASH BILL">CASH BILL (บิลเงินสด/ใบเสร็จ)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label required">โครงการ / ไซต์งาน (Site)</label>
+                        <select class="form-control" id="expSite" required>
+                          <option value="">-- เลือกโครงการ / ไซต์งาน --</option>
+                        </select>
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label required">ชื่อบริษัท / ผู้ขาย (Vendor)</label>
+                        <div style="display:flex; gap:8px;">
+                          <select class="form-control" id="expVendor" required onchange="onVendorSelected()" style="flex:1;">
+                            <option value="">-- เลือกหรือค้นหาผู้ขาย --</option>
+                          </select>
+                          <button type="button" class="btn btn-secondary btn-sm" onclick="openAddVendorModal()">+ เพิ่ม</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label">เลขประจำตัวผู้เสียภาษี (TIN)</label>
+                        <input type="text" class="form-control" id="expTin" placeholder="13 หลัก (ดึงอัตโนมัติจากผู้ขาย)">
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label required">เลขที่เอกสาร (Document No.)</label>
+                        <input type="text" class="form-control" id="expDocNo" placeholder="เช่น INV-6701-002" required onblur="checkDuplicateDoc()">
+                      </div>
+                    </div>
+
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label">สาขา (Branch)</label>
+                        <input type="text" class="form-control" id="expBranch" placeholder="เว้นว่าง = สำนักงานใหญ่ (เช่น 00000, สาขา 1)">
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">ลิงก์แนบเอกสาร / ใบเสร็จ (Drive Attachment)</label>
+                        <input type="url" class="form-control" id="expAttachmentUrl" placeholder="https://drive.google.com/...">
+                      </div>
+                    </div>
+
+                    <div class="form-group">
+                      <label class="form-label">รายละเอียดค่าใช้จ่าย (Description)</label>
+                      <textarea class="form-control" id="expDesc" rows="2" placeholder="ระบุรายละเอียดงาน วัสดุ หรือบริการ..."></textarea>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Section 2: แบ่งหมวดค่าใช้จ่าย -->
+                <div class="card">
+                  <div class="card-header">
+                    <span class="card-title">แบ่งหมวดค่าใช้จ่าย (Expense Allocation)</span>
+                    <span style="font-size:12px; color:var(--text-muted);">กรอกเฉพาะหมวดที่มีค่าใช้จ่าย</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="form-row">
+                      <div class="form-group">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                          <label class="form-label" style="margin:0;">วัสดุหน้างาน (On-site Materials)</label>
+                          <button type="button" class="btn btn-secondary btn-sm vat-btn" id="btnVatMaterials" onclick="toggleCategoryVat('Materials')" style="font-size:11px; padding:2px 8px;">[ รวม VAT ]</button>
+                        </div>
+                        <input type="number" step="0.01" class="form-control alloc-input" id="expCatMaterials" placeholder="0.00" oninput="calculateFinancials()">
+                        <div class="cat-subtext" id="subtextMaterials" style="font-size:11px; min-height:16px; margin-top:2px;"></div>
+                      </div>
+                      <div class="form-group">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                          <label class="form-label" style="margin:0;">วัสดุสิ้นเปลือง (Consumables)</label>
+                          <button type="button" class="btn btn-secondary btn-sm vat-btn" id="btnVatConsumables" onclick="toggleCategoryVat('Consumables')" style="font-size:11px; padding:2px 8px;">[ รวม VAT ]</button>
+                        </div>
+                        <input type="number" step="0.01" class="form-control alloc-input" id="expCatConsumables" placeholder="0.00" oninput="calculateFinancials()">
+                        <div class="cat-subtext" id="subtextConsumables" style="font-size:11px; min-height:16px; margin-top:2px;"></div>
+                      </div>
+                    </div>
+
+                    <div class="form-row">
+                      <div class="form-group">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                          <label class="form-label" style="margin:0;">อุปกรณ์ / เครื่องมือ (Tools & Equip)</label>
+                          <button type="button" class="btn btn-secondary btn-sm vat-btn" id="btnVatTools" onclick="toggleCategoryVat('Tools')" style="font-size:11px; padding:2px 8px;">[ รวม VAT ]</button>
+                        </div>
+                        <input type="number" step="0.01" class="form-control alloc-input" id="expCatTools" placeholder="0.00" oninput="calculateFinancials()">
+                        <div class="cat-subtext" id="subtextTools" style="font-size:11px; min-height:16px; margin-top:2px;"></div>
+                      </div>
+                      <div class="form-group">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                          <label class="form-label" style="margin:0;">น้ำมัน / ทางด่วน (Fuel & Toll)</label>
+                          <button type="button" class="btn btn-secondary btn-sm vat-btn" id="btnVatFuel" onclick="toggleCategoryVat('Fuel')" style="font-size:11px; padding:2px 8px;">[ รวม VAT ]</button>
+                        </div>
+                        <input type="number" step="0.01" class="form-control alloc-input" id="expCatFuel" placeholder="0.00" oninput="calculateFinancials()">
+                        <div class="cat-subtext" id="subtextFuel" style="font-size:11px; min-height:16px; margin-top:2px;"></div>
+                      </div>
+                    </div>
+
+                    <div class="form-row">
+                      <div class="form-group">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                          <label class="form-label" style="margin:0;">ค่าเช่า / บริการ (Rental & Service)</label>
+                          <button type="button" class="btn btn-secondary btn-sm vat-btn" id="btnVatRental" onclick="toggleCategoryVat('Rental')" style="font-size:11px; padding:2px 8px;">[ รวม VAT ]</button>
+                        </div>
+                        <input type="number" step="0.01" class="form-control alloc-input" id="expCatRental" placeholder="0.00" oninput="calculateFinancials()">
+                        <div class="cat-subtext" id="subtextRental" style="font-size:11px; min-height:16px; margin-top:2px;"></div>
+                      </div>
+                      <div class="form-group">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                          <label class="form-label" style="margin:0;">เลี้ยงรับรอง (Entertainment)</label>
+                          <button type="button" class="btn btn-secondary btn-sm vat-btn" id="btnVatEntertainment" onclick="toggleCategoryVat('Entertainment')" style="font-size:11px; padding:2px 8px;">[ รวม VAT ]</button>
+                        </div>
+                        <input type="number" step="0.01" class="form-control alloc-input" id="expCatEntertainment" placeholder="0.00" oninput="calculateFinancials()">
+                        <div class="cat-subtext" id="subtextEntertainment" style="font-size:11px; min-height:16px; margin-top:2px;"></div>
+                      </div>
+                    </div>
+
+                    <div class="form-row">
+                      <div class="form-group">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                          <label class="form-label" style="margin:0;">เบ็ดเตล็ด (General Expenses)</label>
+                          <button type="button" class="btn btn-secondary btn-sm vat-btn" id="btnVatGeneral" onclick="toggleCategoryVat('General')" style="font-size:11px; padding:2px 8px;">[ รวม VAT ]</button>
+                        </div>
+                        <input type="number" step="0.01" class="form-control alloc-input" id="expCatGeneral" placeholder="0.00" oninput="calculateFinancials()">
+                        <div class="cat-subtext" id="subtextGeneral" style="font-size:11px; min-height:16px; margin-top:2px;"></div>
+                      </div>
+                      <div class="form-group">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                          <label class="form-label" style="margin:0;">ค่าแรง (Labor Cost / Wages)</label>
+                          <button type="button" class="btn btn-secondary btn-sm vat-btn" id="btnVatLabor" onclick="toggleCategoryVat('Labor')" style="font-size:11px; padding:2px 8px;">[ รวม VAT ]</button>
+                        </div>
+                        <input type="number" step="0.01" class="form-control alloc-input" id="expCatLabor" placeholder="0.00" oninput="calculateFinancials()">
+                        <div class="cat-subtext" id="subtextLabor" style="font-size:11px; min-height:16px; margin-top:2px;"></div>
+                      </div>
+                    </div>
+
+                    <div class="form-row">
+                      <div class="form-group">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                          <label class="form-label" style="margin:0;">ภาษี (TAX PP20, P53, 3)</label>
+                          <button type="button" class="btn btn-secondary btn-sm vat-btn" id="btnVatTax" onclick="toggleCategoryVat('Tax')" style="font-size:11px; padding:2px 8px;">[ รวม VAT ]</button>
+                        </div>
+                        <input type="number" step="0.01" class="form-control alloc-input" id="expCatTax" placeholder="0.00" oninput="calculateFinancials()">
+                        <div class="cat-subtext" id="subtextTax" style="font-size:11px; min-height:16px; margin-top:2px;"></div>
+                      </div>
+                      <div class="form-group">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                          <label class="form-label" style="color:var(--error); margin:0;">ส่วนลด (Discount) [หักลบ]</label>
+                          <button type="button" class="btn btn-secondary btn-sm vat-btn" id="btnVatDiscount" onclick="toggleCategoryVat('Discount')" style="font-size:11px; padding:2px 8px;">[ รวม VAT ]</button>
+                        </div>
+                        <input type="number" step="0.01" class="form-control alloc-input" id="expCatDiscount" placeholder="0.00" oninput="calculateFinancials()">
+                        <div class="cat-subtext" id="subtextDiscount" style="font-size:11px; min-height:16px; margin-top:2px;"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Section 3: ยอดรวมเอกสาร -->
+                <div class="card">
+                  <div class="card-header">
+                    <span class="card-title">ยอดรวมเอกสาร (Document Totals)</span>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="autoFillTotalsFromAlloc()">
+                      คัดลอกจากยอดปันส่วน
+                    </button>
+                  </div>
+                  <div class="card-body">
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label">ยอดก่อน VAT (Price Before VAT)</label>
+                        <input type="number" step="0.01" class="form-control" id="expEnteredPrice" placeholder="0.00" oninput="calculateFinancials()">
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">VAT 7% (Tax Amount)</label>
+                        <input type="number" step="0.01" class="form-control" id="expEnteredVat" placeholder="0.00" oninput="calculateFinancials()">
+                      </div>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label required">ยอดรวมทั้งสิ้นตามหน้าบิล (Total Amount Incl. VAT)</label>
+                      <input type="number" step="0.01" class="form-control" id="expEnteredGross" placeholder="0.00" required oninput="calculateFinancials()" style="font-size:18px; font-weight:600; color:var(--dark-blue);">
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right: Real-time Validation Summary Panel -->
+              <div class="summary-panel">
+                <div class="summary-panel-title">สรุปยอด & ตรวจสอบความถูกต้อง</div>
+
+                <div class="summary-row">
+                  <span style="color:var(--text-muted);">รวมหมวดค่าใช้จ่าย:</span>
+                  <strong id="sumAllocTotal">฿0.00</strong>
+                </div>
+
+                <div class="summary-row">
+                  <span style="color:var(--text-muted);">หักส่วนลด:</span>
+                  <span id="sumDiscount" style="color:var(--error);">-฿0.00</span>
+                </div>
+
+                <div class="summary-row" style="padding-top:8px; border-top:1px solid var(--border);">
+                  <span>ฐานค่าใช้จ่ายสุทธิ:</span>
+                  <strong id="sumExpenseBase">฿0.00</strong>
+                </div>
+
+                <div class="summary-row">
+                  <span>VAT คำนวณ (7%):</span>
+                  <span id="sumCalculatedVat">฿0.00</span>
+                </div>
+
+                <div class="summary-row">
+                  <span>ยอดคำนวณรวม VAT:</span>
+                  <strong id="sumCalculatedTotal">฿0.00</strong>
+                </div>
+
+                <div class="summary-row">
+                  <span>ยอดตามหน้าบิลที่กรอก:</span>
+                  <strong id="sumEnteredTotal">฿0.00</strong>
+                </div>
+
+                <div class="summary-row">
+                  <span>ผลต่าง (Difference):</span>
+                  <strong id="sumDifference">฿0.00</strong>
+                </div>
+
+                <!-- Validation Status Badge -->
+                <div style="margin: 20px 0; padding:14px; background:var(--bg-soft); border-radius:8px; text-align:center;">
+                  <div style="font-size:12px; color:var(--text-muted); margin-bottom:4px;">สถานะการตรวจสอบ (Validation)</div>
+                  <div id="validationBadgeContainer">
+                    <span class="badge-status badge-pass">PASS ผ่านเกณฑ์</span>
+                  </div>
+                  <div id="validationMessage" style="font-size:11px; color:var(--text-muted); margin-top:6px;">ยอดคำนวณถูกต้องตามเกณฑ์</div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                  <button type="submit" class="btn btn-primary" id="btnSaveExpense" style="width:100%; height:44px;">
+                    บันทึกรายการ (Save)
+                  </button>
+                  <button type="button" class="btn btn-secondary" onclick="handleSaveAndNew()" style="width:100%;">
+                    บันทึกและสร้างใหม่ (Save & New)
+                  </button>
+                  <button type="button" class="btn btn-secondary" onclick="clearExpenseForm()" style="width:100%;">
+                    ล้างฟอร์ม (Clear)
+                  </button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- ================= PAGE 3: TRANSACTIONS TABLE ================= -->
+        <div id="page-transactions" class="page-view" style="display:none;">
+          <!-- Filter Card -->
+          <div class="card">
+            <div class="card-body" style="padding:16px 20px;">
+              <div style="display:grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
+                <input type="text" class="form-control" id="txSearch" placeholder="🔍 ค้นหาเลขที่เอกสาร, ผู้ขาย, ไซต์, คำอธิบาย..." oninput="debounceTxSearch()">
+                <select class="form-control" id="txFilterSite" onchange="loadTransactions(1)">
+                  <option value="">ทุกไซต์งาน</option>
+                </select>
+                <select class="form-control" id="txFilterBillType" onchange="loadTransactions(1)">
+                  <option value="">ทุกประเภทบิล</option>
+                  <option value="TAX BILL">TAX BILL</option>
+                  <option value="CASH BILL">CASH BILL</option>
+                </select>
+                <select class="form-control" id="txFilterStatus" onchange="loadTransactions(1)">
+                  <option value="">ทุกสถานะ</option>
+                  <option value="PASS">PASS</option>
+                  <option value="NO PASS">NO PASS</option>
+                  <option value="EXEMPT">EXEMPT</option>
+                </select>
+                <button class="btn btn-primary" onclick="loadTransactions(1)">ค้นหา</button>
+              </div>
+
+              <div style="display:flex; gap:12px; align-items:center; font-size:13px;">
+                <span>ช่วงวันที่:</span>
+                <input type="date" class="form-control" id="txDateFrom" style="width:160px; height:34px;" onchange="loadTransactions(1)">
+                <span>ถึง</span>
+                <input type="date" class="form-control" id="txDateTo" style="width:160px; height:34px;" onchange="loadTransactions(1)">
+                <button class="btn btn-secondary btn-sm" onclick="clearTxFilters()">ล้างตัวกรอง</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Transactions Data Table -->
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">รายการบันทึกค่าใช้จ่าย (Summary Database)</span>
+              <span id="txTableTotalCount" style="font-size:13px; color:var(--text-muted);">ทั้งหมด 0 รายการ</span>
+            </div>
+            <div class="table-responsive">
+              <table class="app-table">
+                <thead>
+                  <tr>
+                    <th>ลำดับ</th>
+                    <th>วันที่</th>
+                    <th>เลขที่เอกสาร</th>
+                    <th>ผู้ขาย / บริษัท</th>
+                    <th>โครงการ / ไซต์งาน</th>
+                    <th>ประเภท</th>
+                    <th class="amount">ยอดก่อน VAT</th>
+                    <th class="amount">VAT 7%</th>
+                    <th class="amount">ยอดรวมทั้งสิ้น</th>
+                    <th>สถานะ</th>
+                    <th style="text-align:center;">จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody id="txTableBody">
+                  <tr>
+                    <td colspan="11" style="text-align:center; padding:32px; color:var(--text-muted);">กำลังโหลดข้อมูล...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Pagination Bar -->
+            <div class="card-body pagination-container">
+              <div style="display:flex; align-items:center; gap:8px; font-size:13px;">
+                <span>แสดงแถวต่อหน้า:</span>
+                <select id="txPageSize" onchange="loadTransactions(1)" style="padding:4px 8px; border:1px solid var(--border); border-radius:4px;">
+                  <option value="25">25</option>
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                </select>
+                <span id="txPageIndicator">หน้า 1 จาก 1</span>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-secondary btn-sm" id="btnPrevPage" onclick="changeTxPage(-1)">« ก่อนหน้า</button>
+                <button class="btn btn-secondary btn-sm" id="btnNextPage" onclick="changeTxPage(1)">ถัดไป »</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= PAGE 4: REPORTS ================= -->
+        <div id="page-reports" class="page-view" style="display:none;">
+          <div class="card">
+            <div class="card-body" style="padding:16px 20px;">
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px;">
+                <div style="display:flex; align-items:center; gap:12px;">
+                  <label class="form-label" style="margin:0;">รายงาน:</label>
+                  <select class="form-control" id="reportSelectType" onchange="renderActiveReport()" style="width:260px;">
+                    <option value="site">สรุปค่าใช้จ่ายแยกตามโครงการ (Site)</option>
+                    <option value="category">สรุปค่าใช้จ่ายแยกตามหมวด (Category)</option>
+                    <option value="vendor">สรุปยอดจัดซื้อแยกตามผู้ขาย (Vendor)</option>
+                    <option value="vat">รายงานภาษีซื้อ (VAT Summary)</option>
+                  </select>
+                </div>
+                <div style="display:flex; gap:8px;">
+                  <button class="btn btn-secondary btn-sm" onclick="exportReportCSV()">📥 ส่งออก CSV</button>
+                  <button class="btn btn-secondary btn-sm" onclick="window.print()">🖨️ พิมพ์รายงาน</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="reportPrintArea">
+            <div class="card-header">
+              <span class="card-title" id="reportDisplayTitle">รายงานสรุปค่าใช้จ่าย</span>
+              <span id="reportGeneratedDate" style="font-size:12px; color:var(--text-muted);"></span>
+            </div>
+            <div class="table-responsive">
+              <table class="app-table" id="reportTable">
+                <thead id="reportTableHead"></thead>
+                <tbody id="reportTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= PAGE 5: MASTER DATA ================= -->
+        <div id="page-master-data" class="page-view" style="display:none;">
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
+            <!-- Vendors Master (A:B) -->
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">รายชื่อผู้ขาย / บริษัทคู่ค้า (Col A:B)</span>
+                <button class="btn btn-primary btn-sm" onclick="openAddVendorModal()">+ เพิ่มผู้ขาย</button>
+              </div>
+              <div class="card-body" style="padding:12px 20px;">
+                <input type="text" class="form-control" placeholder="ค้นหาผู้ขาย..." oninput="filterMasterVendorList(this.value)" style="height:36px; margin-bottom:12px;">
+                <div class="table-responsive" style="max-height:450px;">
+                  <table class="app-table">
+                    <thead>
+                      <tr>
+                        <th>ชื่อบริษัท / ผู้ขาย</th>
+                        <th>เลขประจำตัวผู้เสียภาษี</th>
+                      </tr>
+                    </thead>
+                    <tbody id="masterVendorTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sites (Col C) & Branches (Col E) -->
+            <div style="display:flex; flex-direction:column; gap:20px;">
+              <!-- Sites -->
+              <div class="card" style="margin-bottom:0;">
+                <div class="card-header">
+                  <span class="card-title">โครงการ / ไซต์งาน (Col C)</span>
+                  <button class="btn btn-secondary btn-sm" onclick="openAddSiteModal()">+ เพิ่มไซต์</button>
+                </div>
+                <div class="card-body" style="padding:12px 20px;">
+                  <ul id="masterSiteList" style="list-style:none; max-height:180px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></ul>
+                </div>
+              </div>
+
+              <!-- Branches -->
+              <div class="card">
+                <div class="card-header">
+                  <span class="card-title">สาขา (Col E)</span>
+                  <button class="btn btn-secondary btn-sm" onclick="openAddBranchModal()">+ เพิ่มสาขา</button>
+                </div>
+                <div class="card-body" style="padding:12px 20px;">
+                  <ul id="masterBranchList" style="list-style:none; max-height:150px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= PAGE 6: DATA QUALITY ================= -->
+        <div id="page-data-quality" class="page-view" style="display:none;">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">การตรวจสอบความสมบูรณ์และถูกต้องของข้อมูลบัญชี (Data Quality Audit)</span>
+              <button class="btn btn-primary btn-sm" onclick="loadDataQualityIssues()">สแกนตรวจสอบใหม่</button>
+            </div>
+            <div class="card-body" style="padding:16px 24px; background:#F8FAFC; border-bottom:1px solid var(--border);">
+              <p style="font-size:13px; color:var(--text-muted); margin:0;">
+                ระบบสแกนตรวจสอบข้อผิดพลาดทางบัญชี ยอดปันส่วนหมวดไม่ตรงยอดเงิน เลขที่เอกสารซ้ำซ้อน ไม่มีเลขประจำตัวผู้เสียภาษีใน TAX BILL หรือวันที่ไม่สมบูรณ์ โดยไม่แก้ไขประวัติเดิมอัตโนมัติเพื่อให้ท่านตรวจสอบและแก้ไขด้วยตนเอง
+              </p>
+            </div>
+            <div class="table-responsive">
+              <table class="app-table">
+                <thead>
+                  <tr>
+                    <th>ประเภทปัญหา</th>
+                    <th>ลำดับ</th>
+                    <th>วันที่</th>
+                    <th>เลขที่เอกสาร</th>
+                    <th>บริษัท / ผู้ขาย</th>
+                    <th class="amount">ยอดเงิน</th>
+                    <th>รายละเอียดปัญหา</th>
+                    <th>การแก้ไขที่แนะนำ</th>
+                    <th style="text-align:center;">จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody id="qualityTableBody">
+                  <tr>
+                    <td colspan="9" style="text-align:center; padding:30px;">กดปุ่มเพื่อเริ่มสแกนข้อมูล</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= PAGE 7: SETTINGS ================= -->
+        <div id="page-settings" class="page-view" style="display:none;">
+          <div class="card">
+            <div class="card-header"><span class="card-title">การตั้งค่าและการเชื่อมต่อระบบ</span></div>
+            <div class="card-body">
+              <div style="margin-bottom:20px;">
+                <h4 style="font-size:15px; margin-bottom:8px; color:var(--dark-blue);">1. ตรวจสอบและเตรียมโครงสร้าง Google Sheet (Initialize System)</h4>
+                <p style="font-size:13px; color:var(--text-muted); margin-bottom:12px;">
+                  รันฟังก์ชันตรวจสอบชีต Summary, DATA, ตรวจสอบคอลัมน์ส่วนขยาย X ถึง AF และสร้างชีต AUDIT_LOG สำหรับเก็บบันทึกประวัติการเปลี่ยนแปลง
+                </p>
+                <button class="btn btn-primary btn-sm" onclick="runInitializeSystem()">เริ่มต้นระบบ (Run Initialize)</button>
+              </div>
+
+              <div style="border-top:1px solid var(--border); padding-top:20px; margin-bottom:20px;">
+                <h4 style="font-size:15px; margin-bottom:8px; color:var(--dark-blue);">2. ล้างหน่วยความจำแคช (Clear System Cache)</h4>
+                <p style="font-size:13px; color:var(--text-muted); margin-bottom:12px;">
+                  ล้างแคชข้อมูลหลักและสถิติแดชบอร์ดเพื่อให้ระบบดึงข้อมูลล่าสุดจาก Google Sheets ทันที
+                </p>
+                <button class="btn btn-secondary btn-sm" onclick="clearSystemCacheAction()">ล้างแคช (Clear Cache)</button>
+              </div>
+
+              <div id="initResultBox" style="display:none; padding:16px; background:#F8FAFC; border:1px solid var(--border); border-radius:8px; font-size:13px;"></div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- Detail Modal -->
+  <div class="modal-overlay" id="modalViewDetail">
+    <div class="modal-dialog lg">
+      <div class="modal-header">
+        <h3 id="viewDetailTitle">รายละเอียดเอกสารค่าใช้จ่าย</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('modalViewDetail')">✕</button>
+      </div>
+      <div class="modal-body" id="viewDetailBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="printModalDetail()">🖨️ พิมพ์</button>
+        <button class="btn btn-primary" onclick="closeModal('modalViewDetail')">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Duplicate Warning Modal -->
+  <div class="modal-overlay" id="modalDuplicateAlert">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 style="color:var(--warning);">⚠️ ตรวจพบเลขที่เอกสารซ้ำซ้อน</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('modalDuplicateAlert')">✕</button>
+      </div>
+      <div class="modal-body" id="duplicateAlertBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal('modalDuplicateAlert')">แก้ไขเลขที่เอกสาร</button>
+        <button class="btn btn-danger" onclick="confirmDuplicateOverride()">ยืนยันบันทึกเป็นข้อยกเว้น</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Vendor Modal -->
+  <div class="modal-overlay" id="modalAddVendor">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>เพิ่มผู้ขาย / บริษัทคู่ค้าใหม่</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('modalAddVendor')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label required">ชื่อบริษัท / ร้านค้า</label>
+          <input type="text" class="form-control" id="newVendorName" placeholder="เช่น บจก. เอสซีจี ซีเมนต์...">
+        </div>
+        <div class="form-group">
+          <label class="form-label">เลขประจำตัวผู้เสียภาษี (TIN 13 หลัก)</label>
+          <input type="text" class="form-control" id="newVendorTaxId" placeholder="เช่น 0105558012345">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal('modalAddVendor')">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="saveNewVendor()">บันทึกผู้ขาย</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Site Modal -->
+  <div class="modal-overlay" id="modalAddSite">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>เพิ่มโครงการ / ไซต์งานใหม่</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('modalAddSite')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label required">ชื่อโครงการ / ไซต์งาน</label>
+          <input type="text" class="form-control" id="newSiteName" placeholder="เช่น โครงการอาคารชุดสุขุมวิท 24">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal('modalAddSite')">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="saveNewSite()">บันทึกไซต์งาน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Confirm Modal -->
+  <div class="modal-overlay" id="modalDeleteConfirm">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 style="color:var(--error);">ยืนยันการลบรายการ (Soft Delete)</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('modalDeleteConfirm')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="deleteConfirmText">คุณแน่ใจหรือไม่ว่าต้องการลบรายการนี้?</p>
+        <p style="font-size:12px; color:var(--text-muted); margin-top:8px;">
+          รายการนี้จะถูกเปลี่ยนสถานะเป็น DELETED โดยจะไม่ลบแถวบัญชีจริงและสามารถกู้คืนได้
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal('modalDeleteConfirm')">ยกเลิก</button>
+        <button class="btn btn-danger" id="btnConfirmDelete">ยืนยันลบรายการ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <?!= include('JavaScript'); ?>
+</body>
+</html>

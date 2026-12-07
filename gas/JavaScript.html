@@ -1,0 +1,1232 @@
+<script>
+  // ============================================================================
+  // GLOBAL STATE
+  // ============================================================================
+  var state = {
+    currentUser: null,
+    masterData: { vendors: [], sites: [], billTypes: [], branches: [] },
+    activePage: 'dashboard',
+    txPage: 1,
+    txPageSize: 25,
+    txTotal: 0,
+    searchTimeout: null,
+    charts: {},
+    allowDuplicateOverride: false,
+    deleteTargetRecordId: null
+  };
+
+  // ============================================================================
+  // INITIALIZATION
+  // ============================================================================
+  window.onload = function() {
+    // Set default date to today
+    var todayStr = new Date().toISOString().split('T')[0];
+    var expDateInput = document.getElementById('expDate');
+    if (expDateInput) expDateInput.value = todayStr;
+
+    // Load user and master data
+    fetchCurrentUser();
+    fetchMasterData();
+    loadDashboard();
+  };
+
+  function fetchCurrentUser() {
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success) {
+            state.currentUser = res.data;
+            document.getElementById('userEmailDisplay').innerText = res.data.email;
+          }
+        })
+        .withFailureHandler(function(err) {
+          document.getElementById('userEmailDisplay').innerText = 'บัญชี / เจ้าหน้าที่';
+        })
+        .getCurrentUser();
+    } else {
+      document.getElementById('userEmailDisplay').innerText = 'accountant@company.co.th';
+    }
+  }
+
+  function fetchMasterData(callback) {
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success) {
+            state.masterData = res.data;
+            populateMasterDropdowns();
+            renderMasterDataPage();
+            if (callback) callback();
+          }
+        })
+        .withFailureHandler(function(err) {
+          showToast('โหลดข้อมูลหลักไม่สำเร็จ: ' + err.message, 'error');
+        })
+        .getMasterData();
+    }
+  }
+
+  function populateMasterDropdowns() {
+    var md = state.masterData;
+
+    // Sites
+    var expSite = document.getElementById('expSite');
+    var dashSite = document.getElementById('dashFilterSite');
+    var txSite = document.getElementById('txFilterSite');
+
+    var siteOpts = '<option value="">-- เลือกโครงการ / ไซต์งาน --</option>';
+    var filterSiteOpts = '<option value="">ทุกไซต์งาน</option>';
+
+    (md.sites || []).forEach(function(s) {
+      siteOpts += '<option value="' + escapeHtml(s) + '">' + escapeHtml(s) + '</option>';
+      filterSiteOpts += '<option value="' + escapeHtml(s) + '">' + escapeHtml(s) + '</option>';
+    });
+
+    if (expSite) expSite.innerHTML = siteOpts;
+    if (dashSite) dashSite.innerHTML = filterSiteOpts;
+    if (txSite) txSite.innerHTML = filterSiteOpts;
+
+    // Vendors
+    var expVendor = document.getElementById('expVendor');
+    var vendorOpts = '<option value="">-- เลือกหรือค้นหาผู้ขาย --</option>';
+    (md.vendors || []).forEach(function(v) {
+      vendorOpts += '<option value="' + escapeHtml(v.companyName) + '" data-taxid="' + escapeHtml(v.taxId || '') + '">' +
+        escapeHtml(v.companyName) + '</option>';
+    });
+    if (expVendor) expVendor.innerHTML = vendorOpts;
+
+    // Branches
+    var expBranch = document.getElementById('expBranch');
+    var branchOpts = '';
+    (md.branches || ['สนญ.', 'สาขา 1', '00000']).forEach(function(b) {
+      branchOpts += '<option value="' + escapeHtml(b) + '">' + escapeHtml(b) + '</option>';
+    });
+    if (expBranch) expBranch.innerHTML = branchOpts;
+  }
+
+  // ============================================================================
+  // NAVIGATION & UI
+  // ============================================================================
+  function switchPage(pageId) {
+    state.activePage = pageId;
+
+    // Update nav items
+    document.querySelectorAll('.sidebar-nav .nav-item').forEach(function(el) {
+      el.classList.remove('active');
+    });
+    var clickedNav = event ? event.currentTarget : null;
+    if (clickedNav && clickedNav.classList) clickedNav.classList.add('active');
+
+    // Hide all pages
+    document.querySelectorAll('.page-view').forEach(function(el) {
+      el.style.display = 'none';
+    });
+
+    // Show target page
+    var targetPage = document.getElementById('page-' + pageId);
+    if (targetPage) targetPage.style.display = 'block';
+
+    // Update title
+    var titleMap = {
+      'dashboard': 'แดชบอร์ดภาพรวมค่าใช้จ่าย',
+      'new-expense': 'บันทึกรายการค่าใช้จ่ายใหม่',
+      'transactions': 'รายการธุรกรรมทั้งหมด (Summary Database)',
+      'reports': 'รายงานวิเคราะห์และสรุปยอด',
+      'master-data': 'จัดการข้อมูลหลัก (DATA Master)',
+      'data-quality': 'การตรวจสอบคุณภาพและมาตรฐานข้อมูลบัญชี',
+      'settings': 'ตั้งค่าระบบและการเชื่อมต่อ'
+    };
+    document.getElementById('pageHeaderTitle').innerText = titleMap[pageId] || 'ระบบบริหารค่าใช้จ่าย';
+
+    // Trigger lazy loading
+    if (pageId === 'dashboard') loadDashboard();
+    else if (pageId === 'transactions') loadTransactions(1);
+    else if (pageId === 'reports') renderActiveReport();
+    else if (pageId === 'data-quality') loadDataQualityIssues();
+    else if (pageId === 'master-data') renderMasterDataPage();
+
+    // Close mobile sidebar
+    var sidebar = document.getElementById('sidebar');
+    if (sidebar) sidebar.classList.remove('open');
+  }
+
+  function toggleSidebar() {
+    var sidebar = document.getElementById('sidebar');
+    if (sidebar) sidebar.classList.toggle('open');
+  }
+
+  function refreshCurrentPage() {
+    showToast('กำลังรีเฟรชข้อมูล...', 'info');
+    fetchMasterData();
+    switchPage(state.activePage);
+  }
+
+  // ============================================================================
+  // NEW EXPENSE: REAL-TIME FINANCIAL CALCULATOR
+  // ============================================================================
+  function onVendorSelected() {
+    var sel = document.getElementById('expVendor');
+    if (!sel) return;
+    var opt = sel.options[sel.selectedIndex];
+    var taxId = opt ? (opt.getAttribute('data-taxid') || '') : '';
+    var expTin = document.getElementById('expTin');
+    if (expTin) expTin.value = taxId;
+    checkDuplicateDoc();
+  }
+
+  // Category VAT toggle state
+  state.catVat = {
+    Materials: false,
+    Consumables: false,
+    Tools: false,
+    Fuel: false,
+    Rental: false,
+    Entertainment: false,
+    General: false,
+    Labor: false,
+    Tax: false,
+    Discount: false
+  };
+
+  function toggleCategoryVat(catKey) {
+    state.catVat[catKey] = !state.catVat[catKey];
+    var btn = document.getElementById('btnVat' + catKey);
+    if (btn) {
+      if (state.catVat[catKey]) {
+        btn.classList.remove('btn-secondary');
+        btn.classList.add('btn-primary');
+        btn.innerText = '✓ รวม VAT';
+        btn.style.backgroundColor = 'var(--primary)';
+        btn.style.color = '#FFFFFF';
+      } else {
+        btn.classList.remove('btn-primary');
+        btn.classList.add('btn-secondary');
+        btn.innerText = '[ รวม VAT ]';
+        btn.style.backgroundColor = '';
+        btn.style.color = '';
+      }
+    }
+    calculateFinancials();
+  }
+
+  function calculateFinancials() {
+    var billType = document.getElementById('expBillType').value;
+    var isTaxBill = (billType === 'TAX BILL');
+
+    var getCatDetail = function(id, catKey) {
+      var el = document.getElementById(id);
+      var raw = el ? (parseFloat(el.value) || 0) : 0;
+      var isInclusive = isTaxBill && !!state.catVat[catKey];
+      var net = raw;
+      var vat = 0;
+      if (raw > 0 && isInclusive) {
+        net = round2(raw / 1.07);
+        vat = round2(raw - net);
+      }
+      var subEl = document.getElementById('subtext' + catKey);
+      if (subEl) {
+        if (raw > 0) {
+          if (isInclusive) {
+            subEl.innerHTML = '<span style="color:#0D47A1; font-weight:600;">ก่อน VAT: ' + formatCurrency(net) + '</span> | <span style="color:#16A34A; font-weight:600;">VAT: ' + formatCurrency(vat) + '</span>';
+          } else {
+            subEl.innerHTML = '<span style="color:var(--text-muted);">ก่อน VAT: ' + formatCurrency(net) + (isTaxBill ? ' (ไม่รวม VAT)' : '') + '</span>';
+          }
+        } else {
+          subEl.innerHTML = '';
+        }
+      }
+      return { raw: raw, net: net, vat: vat, isInclusive: isInclusive };
+    };
+
+    var materials = getCatDetail('expCatMaterials', 'Materials');
+    var consumables = getCatDetail('expCatConsumables', 'Consumables');
+    var tools = getCatDetail('expCatTools', 'Tools');
+    var fuel = getCatDetail('expCatFuel', 'Fuel');
+    var rental = getCatDetail('expCatRental', 'Rental');
+    var entertainment = getCatDetail('expCatEntertainment', 'Entertainment');
+    var general = getCatDetail('expCatGeneral', 'General');
+    var labor = getCatDetail('expCatLabor', 'Labor');
+    var taxExp = getCatDetail('expCatTax', 'Tax');
+    var discount = getCatDetail('expCatDiscount', 'Discount');
+
+    var allocSum = round2(
+      materials.net + consumables.net + tools.net + fuel.net +
+      rental.net + entertainment.net + general.net + labor.net + taxExp.net
+    );
+    var expenseBase = round2(allocSum - discount.net);
+
+    var sumInclusiveVat = round2(
+      materials.vat + consumables.vat + tools.vat + fuel.vat +
+      rental.vat + entertainment.vat + general.vat + labor.vat + taxExp.vat - discount.vat
+    );
+
+    var calcVat = 0;
+    if (isTaxBill) {
+      calcVat = sumInclusiveVat > 0 ? sumInclusiveVat : round2(expenseBase * 0.07);
+    }
+    var calcTotal = round2(expenseBase + calcVat);
+
+    var enteredPrice = (function() {
+      var el = document.getElementById('expEnteredPrice');
+      return el ? (parseFloat(el.value) || 0) : 0;
+    })();
+    var enteredGross = (function() {
+      var el = document.getElementById('expEnteredGross');
+      return el ? (parseFloat(el.value) || 0) : 0;
+    })();
+
+    // Update panel numbers
+    document.getElementById('sumAllocTotal').innerText = formatCurrency(allocSum);
+    document.getElementById('sumDiscount').innerText = '-' + formatCurrency(discount.net);
+    document.getElementById('sumExpenseBase').innerText = formatCurrency(expenseBase);
+    document.getElementById('sumCalculatedVat').innerText = formatCurrency(calcVat);
+    document.getElementById('sumCalculatedTotal').innerText = formatCurrency(calcTotal);
+    document.getElementById('sumEnteredTotal').innerText = formatCurrency(enteredGross || enteredPrice);
+
+    var diff = isTaxBill ? round2((enteredPrice || enteredGross) - expenseBase) : round2(enteredGross - expenseBase);
+    document.getElementById('sumDifference').innerText = formatCurrency(diff);
+
+    // Validation logic (0.03 tolerance)
+    var badgeContainer = document.getElementById('validationBadgeContainer');
+    var msgContainer = document.getElementById('validationMessage');
+
+    if (isTaxBill) {
+      if (Math.abs(diff) <= 0.03 && (enteredPrice > 0 || enteredGross > 0)) {
+        badgeContainer.innerHTML = '<span class="badge-status badge-pass">PASS ผ่านเกณฑ์</span>';
+        msgContainer.innerText = 'ยอดรวมหมวดตรงกับราคาก่อน VAT (ผลต่าง ' + diff.toFixed(2) + ' ฿)';
+        msgContainer.style.color = 'var(--success)';
+      } else {
+        badgeContainer.innerHTML = '<span class="badge-status badge-nopass">NO PASS ไม่ผ่านเกณฑ์</span>';
+        msgContainer.innerText = 'ผลต่างยอดรวมเกิน 0.03 บาท (' + diff.toFixed(2) + ' ฿)';
+        msgContainer.style.color = 'var(--error)';
+      }
+    } else {
+      badgeContainer.innerHTML = '<span class="badge-status badge-exempt">EXEMPT ยกเว้น VAT</span>';
+      msgContainer.innerText = 'ไม่ตรวจสอบ VAT สำหรับบิลเงินสด (CASH BILL)';
+      msgContainer.style.color = 'var(--text-muted)';
+    }
+
+    return {
+      allocSum: allocSum,
+      discount: discount.net,
+      expenseBase: expenseBase,
+      calcVat: calcVat,
+      calcTotal: calcTotal,
+      enteredPrice: enteredPrice,
+      enteredGross: enteredGross,
+      diff: diff,
+      isTaxBill: isTaxBill,
+      categoryNets: {
+        materials: materials.net,
+        consumables: consumables.net,
+        tools: tools.net,
+        fuel: fuel.net,
+        rental: rental.net,
+        entertainment: entertainment.net,
+        general: general.net,
+        labor: labor.net,
+        tax: taxExp.net,
+        discount: discount.net
+      }
+    };
+  }
+
+  function autoFillTotalsFromAlloc() {
+    var fin = calculateFinancials();
+    document.getElementById('expEnteredPrice').value = fin.expenseBase > 0 ? fin.expenseBase.toFixed(2) : '';
+    document.getElementById('expEnteredVat').value = fin.calcVat > 0 ? fin.calcVat.toFixed(2) : (fin.isTaxBill ? '0.00' : '0.00');
+    document.getElementById('expEnteredGross').value = fin.calcTotal > 0 ? fin.calcTotal.toFixed(2) : '';
+    calculateFinancials();
+    showToast('ดึงยอดรวมจากหมวดค่าใช้จ่ายและคำนวณ VAT เรียบร้อย', 'info');
+  }
+
+  function checkDuplicateDoc() {
+    var docNo = document.getElementById('expDocNo').value.trim();
+    var comp = document.getElementById('expVendor').value.trim();
+    var currentEditId = document.getElementById('editRecordId').value;
+
+    if (!docNo) return;
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.isDuplicate && res.duplicateRecord) {
+            var dup = res.duplicateRecord;
+            var bodyHtml = '<p>พบเลขที่เอกสาร <strong>' + escapeHtml(dup.documentNo) + '</strong> อยู่แล้วในระบบ</p>' +
+              '<div style="background:#FEF2F2; padding:12px; border-radius:8px; margin:12px 0; font-size:13px;">' +
+              '<div><strong>บริษัท:</strong> ' + escapeHtml(dup.companyName) + '</div>' +
+              '<div><strong>วันที่:</strong> ' + escapeHtml(dup.date) + '</div>' +
+              '<div><strong>ยอดเงิน:</strong> ' + formatCurrency(dup.amount) + '</div>' +
+              '</div><p style="font-size:12px; color:var(--text-muted);">กรุณาตรวจสอบว่าเป็นการลงบัญชีซ้ำซ้อนหรือไม่ หรือแก้ไขเลขที่เอกสารให้ถูกต้อง</p>';
+            document.getElementById('duplicateAlertBody').innerHTML = bodyHtml;
+            openModal('modalDuplicateAlert');
+          }
+        })
+        .checkDuplicateDocument(docNo, comp, currentEditId);
+    }
+  }
+
+  function confirmDuplicateOverride() {
+    state.allowDuplicateOverride = true;
+    closeModal('modalDuplicateAlert');
+    showToast('อนุญาตให้บันทึกเป็นข้อยกเว้นเลขที่เอกสารซ้ำ', 'warning');
+  }
+
+  // ============================================================================
+  // SAVE / SUBMIT EXPENSE
+  // ============================================================================
+  function handleSaveExpense(event) {
+    if (event) event.preventDefault();
+    submitExpenseForm(false);
+  }
+
+  function handleSaveAndNew() {
+    submitExpenseForm(true);
+  }
+
+  function submitExpenseForm(isSaveAndNew) {
+    var btn = document.getElementById('btnSaveExpense');
+    btn.disabled = true;
+    btn.innerText = 'กำลังบันทึกลง Google Sheet...';
+
+    var editId = document.getElementById('editRecordId').value.trim();
+    var getNum = function(id) {
+      var val = document.getElementById(id).value;
+      return parseFloat(val) || 0;
+    };
+
+    var fin = calculateFinancials();
+
+    var formatLeadingZero = function(val) {
+      if (!val) return '';
+      var s = String(val).trim();
+      if (s.length > 0 && s.charAt(0) === '0' && s.charAt(0) !== "'") {
+        return "'" + s;
+      }
+      return s;
+    };
+
+    var rawBranch = (document.getElementById('expBranch').value || '').trim() || 'สำนักงานใหญ่';
+
+    var payload = {
+      date: document.getElementById('expDate').value,
+      billType: document.getElementById('expBillType').value,
+      site: document.getElementById('expSite').value,
+      companyName: document.getElementById('expVendor').value,
+      tin: formatLeadingZero(document.getElementById('expTin').value),
+      documentNo: formatLeadingZero(document.getElementById('expDocNo').value),
+      branch: formatLeadingZero(rawBranch),
+      description: document.getElementById('expDesc').value.trim(),
+      attachmentUrl: document.getElementById('expAttachmentUrl').value.trim(),
+      // Send NET BEFORE VAT values to store in Summary Sheet
+      onSiteMaterials: fin.categoryNets.materials,
+      consumables: fin.categoryNets.consumables,
+      toolsEquipment: fin.categoryNets.tools,
+      fuelToll: fin.categoryNets.fuel,
+      rentalService: fin.categoryNets.rental,
+      entertainment: fin.categoryNets.entertainment,
+      generalExpenses: fin.categoryNets.general,
+      laborCost: fin.categoryNets.labor,
+      taxExpense: fin.categoryNets.tax,
+      discount: fin.categoryNets.discount,
+      price: fin.enteredPrice || fin.expenseBase,
+      vat: fin.isTaxBill ? (getNum('expEnteredVat') || fin.calcVat) : 0,
+      pricePlusVat: fin.enteredGross || fin.calcTotal,
+      totalAmount: fin.enteredGross || fin.calcTotal,
+      allowDuplicate: state.allowDuplicateOverride
+    };
+
+    // Client validation
+    if (!payload.date) {
+      alertToast('กรุณาระบุวันที่');
+      resetSaveButton();
+      return;
+    }
+    if (!payload.site) {
+      alertToast('กรุณาเลือกโครงการ / ไซต์งาน');
+      resetSaveButton();
+      return;
+    }
+    if (!payload.companyName) {
+      alertToast('กรุณาเลือกหรือระบุชื่อบริษัท/ผู้ขาย');
+      resetSaveButton();
+      return;
+    }
+    if (!payload.documentNo) {
+      alertToast('กรุณาระบุเลขที่เอกสาร');
+      resetSaveButton();
+      return;
+    }
+
+    var runner = google.script.run
+      .withSuccessHandler(function(res) {
+        resetSaveButton();
+        if (res && res.success) {
+          showToast(res.message || 'บันทึกข้อมูลสำเร็จ', 'success');
+          state.allowDuplicateOverride = false;
+          if (isSaveAndNew) {
+            clearExpenseForm();
+          } else {
+            clearExpenseForm();
+            switchPage('transactions');
+          }
+        } else if (res && res.isDuplicate) {
+          var dup = res.duplicateRecord;
+          var bodyHtml = '<p>พบเลขที่เอกสาร <strong>' + escapeHtml(dup.documentNo) + '</strong> ซ้ำซ้อน</p>' +
+            '<div style="background:#FEF2F2; padding:12px; border-radius:8px; margin:12px 0;">' +
+            '<div><strong>บริษัท:</strong> ' + escapeHtml(dup.companyName) + '</div>' +
+            '<div><strong>ยอดเงิน:</strong> ' + formatCurrency(dup.amount) + '</div>' +
+            '</div>';
+          document.getElementById('duplicateAlertBody').innerHTML = bodyHtml;
+          openModal('modalDuplicateAlert');
+        } else {
+          showToast(res.message || 'เกิดข้อผิดพลาดในการบันทึก', 'error');
+        }
+      })
+      .withFailureHandler(function(err) {
+        resetSaveButton();
+        showToast('การส่งข้อมูลล้มเหลว: ' + err.message, 'error');
+      });
+
+    if (editId) {
+      runner.updateExpense(editId, payload);
+    } else {
+      runner.createExpense(payload);
+    }
+  }
+
+  function resetSaveButton() {
+    var btn = document.getElementById('btnSaveExpense');
+    btn.disabled = false;
+    btn.innerText = 'บันทึกรายการ (Save)';
+  }
+
+  function clearExpenseForm() {
+    document.getElementById('newExpenseForm').reset();
+    document.getElementById('editRecordId').value = '';
+    var todayStr = new Date().toISOString().split('T')[0];
+    document.getElementById('expDate').value = todayStr;
+    calculateFinancials();
+  }
+
+  // ============================================================================
+  // DASHBOARD CHARTS & KPIS
+  // ============================================================================
+  function loadDashboard() {
+    var filters = {
+      dateFrom: document.getElementById('dashFilterDateFrom').value,
+      dateTo: document.getElementById('dashFilterDateTo').value,
+      site: document.getElementById('dashFilterSite').value,
+      billType: document.getElementById('dashFilterBillType').value
+    };
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success && res.data) {
+            renderDashboardData(res.data);
+          }
+        })
+        .withFailureHandler(function(err) {
+          showToast('โหลดสถิติแดชบอร์ดไม่สำเร็จ: ' + err.message, 'error');
+        })
+        .getDashboardData(filters);
+    }
+  }
+
+  function renderDashboardData(data) {
+    var kpi = data.kpi;
+    document.getElementById('kpiTotalGross').innerText = formatCurrency(kpi.totalGross);
+    document.getElementById('kpiDocCount').innerText = kpi.docCount + ' รายการเอกสาร';
+    document.getElementById('kpiTotalNet').innerText = formatCurrency(kpi.totalNet);
+    document.getElementById('kpiTotalVat').innerText = formatCurrency(kpi.totalVat);
+    document.getElementById('kpiTaxBillCount').innerText = 'TAX BILL ' + kpi.taxBillCount + ' ใบ / CASH BILL ' + kpi.cashBillCount + ' ใบ';
+    document.getElementById('kpiAvgPerDoc').innerText = formatCurrency(kpi.avgPerDoc);
+    document.getElementById('kpiUniqueCounts').innerText = kpi.uniqueSitesCount + ' ไซต์งาน / ' + kpi.uniqueVendorsCount + ' ผู้ขาย';
+
+    var charts = data.charts;
+
+    // 1. Monthly Trend Chart
+    renderChart('monthlyTrendChart', 'line', {
+      labels: charts.monthlyTrend.map(function(m) { return m.month; }),
+      datasets: [
+        {
+          label: 'ยอดรวม (Gross)',
+          data: charts.monthlyTrend.map(function(m) { return m.gross; }),
+          borderColor: '#1565C0',
+          backgroundColor: 'rgba(21, 101, 192, 0.1)',
+          fill: true,
+          tension: 0.3
+        },
+        {
+          label: 'ยอดก่อน VAT (Net)',
+          data: charts.monthlyTrend.map(function(m) { return m.net; }),
+          borderColor: '#42A5F5',
+          borderDash: [5, 5],
+          fill: false,
+          tension: 0.3
+        }
+      ]
+    });
+
+    // 2. Bill Type Donut Chart
+    renderChart('billTypePieChart', 'doughnut', {
+      labels: charts.billTypeDistribution.map(function(b) { return b.type + ' (' + b.count + ')'; }),
+      datasets: [{
+        data: charts.billTypeDistribution.map(function(b) { return b.amount; }),
+        backgroundColor: ['#1565C0', '#90CAF9']
+      }]
+    });
+
+    // 3. By Site Bar Chart
+    renderChart('siteExpenseChart', 'bar', {
+      labels: charts.bySite.slice(0, 8).map(function(s) { return s.site; }),
+      datasets: [{
+        label: 'ยอดค่าใช้จ่าย (฿)',
+        data: charts.bySite.slice(0, 8).map(function(s) { return s.amount; }),
+        backgroundColor: '#1976D2'
+      }]
+    });
+
+    // 4. By Category Bar Chart
+    renderChart('categoryExpenseChart', 'bar', {
+      labels: charts.byCategory.map(function(c) { return c.name.split(' ')[0]; }),
+      datasets: [{
+        label: 'ยอดปันส่วน (฿)',
+        data: charts.byCategory.map(function(c) { return c.amount; }),
+        backgroundColor: '#42A5F5'
+      }]
+    });
+
+    // 5. Top Vendors Horizontal Bar Chart
+    renderChart('topVendorsChart', 'bar', {
+      indexAxis: 'y',
+      labels: charts.topVendors.map(function(v) { return v.vendor; }),
+      datasets: [{
+        label: 'ยอดสั่งซื้อรวม (฿)',
+        data: charts.topVendors.map(function(v) { return v.amount; }),
+        backgroundColor: '#0D47A1'
+      }]
+    });
+  }
+
+  function renderChart(canvasId, type, chartData, options) {
+    if (typeof Chart === 'undefined') return;
+    if (state.charts[canvasId]) {
+      state.charts[canvasId].destroy();
+    }
+    var ctx = document.getElementById(canvasId);
+    if (!ctx) return;
+
+    var defaultOptions = {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { font: { family: 'Prompt', size: 12 } } },
+        tooltip: {
+          callbacks: {
+            label: function(item) {
+              return item.dataset.label ? item.dataset.label + ': ' + formatCurrency(item.raw) : formatCurrency(item.raw);
+            }
+          }
+        }
+      },
+      scales: (type === 'doughnut' || type === 'pie') ? {} : {
+        x: { grid: { display: false } },
+        y: { ticks: { callback: function(val) { return '฿' + (val >= 1000 ? (val/1000).toFixed(0) + 'k' : val); } } }
+      }
+    };
+
+    state.charts[canvasId] = new Chart(ctx, {
+      type: type,
+      data: chartData,
+      options: Object.assign({}, defaultOptions, options || {})
+    });
+  }
+
+  // ============================================================================
+  // TRANSACTIONS TABLE & PAGINATION
+  // ============================================================================
+  function debounceTxSearch() {
+    clearTimeout(state.searchTimeout);
+    state.searchTimeout = setTimeout(function() {
+      loadTransactions(1);
+    }, 350);
+  }
+
+  function clearTxFilters() {
+    document.getElementById('txSearch').value = '';
+    document.getElementById('txFilterSite').value = '';
+    document.getElementById('txFilterBillType').value = '';
+    document.getElementById('txFilterStatus').value = '';
+    document.getElementById('txDateFrom').value = '';
+    document.getElementById('txDateTo').value = '';
+    loadTransactions(1);
+  }
+
+  function loadTransactions(page) {
+    state.txPage = page || 1;
+    var pageSize = parseInt(document.getElementById('txPageSize').value, 10) || 25;
+
+    var filters = {
+      page: state.txPage,
+      pageSize: pageSize,
+      search: document.getElementById('txSearch').value,
+      site: document.getElementById('txFilterSite').value,
+      billType: document.getElementById('txFilterBillType').value,
+      validationStatus: document.getElementById('txFilterStatus').value,
+      dateFrom: document.getElementById('txDateFrom').value,
+      dateTo: document.getElementById('txDateTo').value
+    };
+
+    var tbody = document.getElementById('txTableBody');
+    tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding:32px; color:var(--text-muted);">กำลังโหลดข้อมูลจาก Google Sheet...</td></tr>';
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success && res.data) {
+            renderTransactionsTable(res.data);
+          } else {
+            tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:var(--error); padding:24px;">' + (res.message || 'โหลดข้อมูลไม่สำเร็จ') + '</td></tr>';
+          }
+        })
+        .withFailureHandler(function(err) {
+          tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:var(--error); padding:24px;">เกิดข้อผิดพลาด: ' + err.message + '</td></tr>';
+        })
+        .getExpenses(filters);
+    }
+  }
+
+  function renderTransactionsTable(data) {
+    var tbody = document.getElementById('txTableBody');
+    var items = data.items || [];
+    state.txTotal = data.total || 0;
+
+    document.getElementById('txTableTotalCount').innerText = 'ทั้งหมด ' + state.txTotal + ' รายการ';
+    document.getElementById('txPageIndicator').innerText = 'หน้า ' + data.page + ' จาก ' + (data.totalPages || 1);
+
+    document.getElementById('btnPrevPage').disabled = (data.page <= 1);
+    document.getElementById('btnNextPage').disabled = (data.page >= data.totalPages);
+
+    if (items.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding:40px; color:var(--text-muted);">ไม่พบรายการธุรกรรมตามเงื่อนไขการค้นหา</td></tr>';
+      return;
+    }
+
+    var html = '';
+    items.forEach(function(item) {
+      var badgeClass = 'badge-pass';
+      var badgeText = 'PASS';
+      if (item.validationStatus === 'NO PASS') {
+        badgeClass = 'badge-nopass';
+        badgeText = 'NO PASS';
+      } else if (item.validationStatus === 'EXEMPT') {
+        badgeClass = 'badge-exempt';
+        badgeText = 'CASH';
+      }
+
+      html += '<tr>' +
+        '<td>' + escapeHtml(item.no || '-') + '</td>' +
+        '<td>' + escapeHtml(item.dateThai || '-') + '</td>' +
+        '<td><strong>' + escapeHtml(item.documentNo || '-') + '</strong></td>' +
+        '<td>' + escapeHtml(item.companyName || '-') + '</td>' +
+        '<td>' + escapeHtml(item.site || '-') + '</td>' +
+        '<td><span style="font-size:12px; color:var(--text-muted);">' + escapeHtml(item.billType) + '</span></td>' +
+        '<td class="amount">' + formatCurrency(item.price) + '</td>' +
+        '<td class="amount">' + formatCurrency(item.vat) + '</td>' +
+        '<td class="amount" style="font-weight:600; color:var(--dark-blue);">' + formatCurrency(item.totalAmount) + '</td>' +
+        '<td><span class="badge-status ' + badgeClass + '">' + badgeText + '</span></td>' +
+        '<td style="text-align:center; white-space:nowrap;">' +
+        '<button class="btn btn-secondary btn-sm" onclick="viewExpenseDetail(\'' + escapeHtml(item.recordId) + '\')" title="ดูรายละเอียด">👁️</button> ' +
+        '<button class="btn btn-secondary btn-sm" onclick="editExpenseRecord(\'' + escapeHtml(item.recordId) + '\')" title="แก้ไข">✏️</button> ' +
+        '<button class="btn btn-danger btn-sm" onclick="promptDeleteExpense(\'' + escapeHtml(item.recordId) + '\', \'' + escapeHtml(item.documentNo) + '\')" title="ลบรายการ">🗑️</button>' +
+        '</td>' +
+        '</tr>';
+    });
+
+    tbody.innerHTML = html;
+  }
+
+  function changeTxPage(delta) {
+    var target = state.txPage + delta;
+    if (target >= 1) loadTransactions(target);
+  }
+
+  // ============================================================================
+  // VIEW / EDIT / DELETE OPERATIONS
+  // ============================================================================
+  function viewExpenseDetail(recordId) {
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success && res.data) {
+            renderDetailModal(res.data);
+          }
+        })
+        .getExpenseById(recordId);
+    }
+  }
+
+  function renderDetailModal(exp) {
+    var html = '<div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:20px; font-size:14px;">' +
+      '<div><strong>เลขที่เอกสาร:</strong> ' + escapeHtml(exp.documentNo) + '</div>' +
+      '<div><strong>วันที่:</strong> ' + escapeHtml(exp.dateThai) + '</div>' +
+      '<div><strong>ผู้ขาย/บริษัท:</strong> ' + escapeHtml(exp.companyName) + '</div>' +
+      '<div><strong>เลขประจำตัวผู้เสียภาษี:</strong> ' + escapeHtml(exp.tin || '-') + '</div>' +
+      '<div><strong>โครงการ/ไซต์งาน:</strong> ' + escapeHtml(exp.site) + '</div>' +
+      '<div><strong>ประเภทบิล:</strong> ' + escapeHtml(exp.billType) + ' (สาขา: ' + escapeHtml(exp.branch || 'สนญ.') + ')</div>' +
+      '</div>';
+
+    html += '<div style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:20px;">' +
+      '<div style="font-weight:600; margin-bottom:10px; color:var(--dark-blue);">แบ่งหมวดค่าใช้จ่าย (Allocation)</div>' +
+      '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:13px;">' +
+      '<div>วัสดุหน้างาน: <strong>' + formatCurrency(exp.onSiteMaterials) + '</strong></div>' +
+      '<div>วัสดุสิ้นเปลือง: <strong>' + formatCurrency(exp.consumables) + '</strong></div>' +
+      '<div>อุปกรณ์/เครื่องมือ: <strong>' + formatCurrency(exp.toolsEquipment) + '</strong></div>' +
+      '<div>น้ำมัน/ทางด่วน: <strong>' + formatCurrency(exp.fuelToll) + '</strong></div>' +
+      '<div>ค่าเช่า/บริการ: <strong>' + formatCurrency(exp.rentalService) + '</strong></div>' +
+      '<div>เลี้ยงรับรอง: <strong>' + formatCurrency(exp.entertainment) + '</strong></div>' +
+      '<div>เบ็ดเตล็ด: <strong>' + formatCurrency(exp.generalExpenses) + '</strong></div>' +
+      '<div>ค่าแรง: <strong>' + formatCurrency(exp.laborCost) + '</strong></div>' +
+      '<div>ภาษี (PP20/53/3): <strong>' + formatCurrency(exp.taxExpense) + '</strong></div>' +
+      '<div style="color:var(--error);">ส่วนลด: <strong>-' + formatCurrency(exp.discount) + '</strong></div>' +
+      '</div></div>';
+
+    html += '<div style="display:flex; justify-content:space-between; align-items:center; background:var(--light-blue); padding:16px; border-radius:8px; font-size:15px;">' +
+      '<div>ยอดก่อน VAT: <strong>' + formatCurrency(exp.price) + '</strong> | VAT 7%: <strong>' + formatCurrency(exp.vat) + '</strong></div>' +
+      '<div>ยอดรวมทั้งสิ้น: <strong style="font-size:20px; color:var(--dark-blue);">' + formatCurrency(exp.totalAmount) + '</strong></div>' +
+      '</div>';
+
+    if (exp.attachmentUrl) {
+      html += '<div style="margin-top:16px; font-size:13px;">' +
+        '📎 <strong>ลิงก์เอกสารแนบ:</strong> <a href="' + escapeHtml(exp.attachmentUrl) + '" target="_blank" style="color:var(--primary);">' + escapeHtml(exp.attachmentUrl) + '</a>' +
+        '</div>';
+    }
+
+    html += '<div style="margin-top:20px; font-size:12px; color:var(--text-muted); border-top:1px solid var(--border); padding-top:12px;">' +
+      'Record ID: ' + escapeHtml(exp.recordId) + ' | สร้างเมื่อ: ' + escapeHtml(exp.createdAt) + ' โดย: ' + escapeHtml(exp.createdBy) +
+      '</div>';
+
+    document.getElementById('viewDetailBody').innerHTML = html;
+    openModal('modalViewDetail');
+  }
+
+  function editExpenseRecord(recordId) {
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success && res.data) {
+            var exp = res.data;
+            switchPage('new-expense');
+
+            document.getElementById('editRecordId').value = exp.recordId;
+            document.getElementById('expDate').value = exp.date;
+            document.getElementById('expBillType').value = exp.billType;
+            document.getElementById('expSite').value = exp.site;
+            document.getElementById('expVendor').value = exp.companyName;
+            document.getElementById('expTin').value = exp.tin;
+            document.getElementById('expDocNo').value = exp.documentNo;
+            document.getElementById('expBranch').value = exp.branch || 'สนญ.';
+            document.getElementById('expDesc').value = exp.description || '';
+            document.getElementById('expAttachmentUrl').value = exp.attachmentUrl || '';
+
+            // Categories
+            document.getElementById('expCatMaterials').value = exp.onSiteMaterials || '';
+            document.getElementById('expCatConsumables').value = exp.consumables || '';
+            document.getElementById('expCatTools').value = exp.toolsEquipment || '';
+            document.getElementById('expCatFuel').value = exp.fuelToll || '';
+            document.getElementById('expCatRental').value = exp.rentalService || '';
+            document.getElementById('expCatEntertainment').value = exp.entertainment || '';
+            document.getElementById('expCatGeneral').value = exp.generalExpenses || '';
+            document.getElementById('expCatLabor').value = exp.laborCost || '';
+            document.getElementById('expCatTax').value = exp.taxExpense || '';
+            document.getElementById('expCatDiscount').value = exp.discount || '';
+
+            // Totals
+            document.getElementById('expEnteredPrice').value = exp.price || '';
+            document.getElementById('expEnteredVat').value = exp.vat || '';
+            document.getElementById('expEnteredGross').value = exp.totalAmount || '';
+
+            calculateFinancials();
+            document.getElementById('pageHeaderTitle').innerText = 'แก้ไขรายการค่าใช้จ่าย: ' + exp.documentNo;
+            showToast('โหลดข้อมูลรายการพร้อมแก้ไข', 'info');
+          }
+        })
+        .getExpenseById(recordId);
+    }
+  }
+
+  function promptDeleteExpense(recordId, docNo) {
+    state.deleteTargetRecordId = recordId;
+    document.getElementById('deleteConfirmText').innerText = 'คุณแน่ใจหรือไม่ว่าต้องการลบเอกสารเลขที่ ' + docNo + '?';
+    document.getElementById('btnConfirmDelete').onclick = executeDeleteExpense;
+    openModal('modalDeleteConfirm');
+  }
+
+  function executeDeleteExpense() {
+    var recordId = state.deleteTargetRecordId;
+    if (!recordId) return;
+
+    closeModal('modalDeleteConfirm');
+    showToast('กำลังลบรายการ...', 'info');
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success) {
+            showToast('ลบรายการสำเร็จ (Soft Delete)', 'success');
+            loadTransactions(state.txPage);
+          } else {
+            showToast(res.message || 'ลบรายการไม่สำเร็จ', 'error');
+          }
+        })
+        .withFailureHandler(function(err) {
+          showToast('เกิดข้อผิดพลาด: ' + err.message, 'error');
+        })
+        .deleteExpense(recordId);
+    }
+  }
+
+  // ============================================================================
+  // DATA QUALITY AUDIT SCANNER
+  // ============================================================================
+  function loadDataQualityIssues() {
+    var tbody = document.getElementById('qualityTableBody');
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:30px; color:var(--text-muted);">กำลังสแกนและตรวจสอบข้อมูลในชีต Summary...</td></tr>';
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success) {
+            renderQualityIssues(res.data || []);
+          } else {
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:var(--error); padding:20px;">' + (res.message || 'สแกนข้อมูลไม่สำเร็จ') + '</td></tr>';
+          }
+        })
+        .withFailureHandler(function(err) {
+          tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:var(--error); padding:20px;">เกิดข้อผิดพลาด: ' + err.message + '</td></tr>';
+        })
+        .getDataQualityIssues();
+    }
+  }
+
+  function renderQualityIssues(issues) {
+    var tbody = document.getElementById('qualityTableBody');
+    var badge = document.getElementById('qualityIssueBadge');
+
+    if (badge) {
+      if (issues.length > 0) {
+        badge.innerText = issues.length;
+        badge.style.display = 'inline-block';
+      } else {
+        badge.style.display = 'none';
+      }
+    }
+
+    if (issues.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:40px; color:var(--success); font-weight:500;">✓ ไม่พบข้อผิดพลาดหรือความผิดปกติในฐานข้อมูลบัญชี</td></tr>';
+      return;
+    }
+
+    var html = '';
+    issues.forEach(function(item) {
+      html += '<tr>' +
+        '<td><span class="badge-status badge-nopass" style="font-size:11px;">' + escapeHtml(item.issueType) + '</span></td>' +
+        '<td>' + escapeHtml(item.no) + '</td>' +
+        '<td>' + escapeHtml(item.date) + '</td>' +
+        '<td><strong>' + escapeHtml(item.documentNo) + '</strong></td>' +
+        '<td>' + escapeHtml(item.company) + '</td>' +
+        '<td class="amount">' + formatCurrency(item.amount) + '</td>' +
+        '<td style="color:var(--error); font-size:13px;">' + escapeHtml(item.problem) + '</td>' +
+        '<td style="font-size:13px; color:var(--text-muted);">' + escapeHtml(item.suggestedAction) + '</td>' +
+        '<td style="text-align:center;">' +
+        '<button class="btn btn-secondary btn-sm" onclick="editExpenseRecord(\'' + escapeHtml(item.recordId) + '\')">แก้ไข</button>' +
+        '</td>' +
+        '</tr>';
+    });
+
+    tbody.innerHTML = html;
+  }
+
+  // ============================================================================
+  // MASTER DATA MANAGEMENT
+  // ============================================================================
+  function renderMasterDataPage() {
+    var md = state.masterData;
+    var vendorTbody = document.getElementById('masterVendorTableBody');
+    var siteList = document.getElementById('masterSiteList');
+    var branchList = document.getElementById('masterBranchList');
+
+    if (vendorTbody) {
+      var vHtml = '';
+      (md.vendors || []).forEach(function(v) {
+        vHtml += '<tr><td><strong>' + escapeHtml(v.companyName) + '</strong></td><td>' + escapeHtml(v.taxId || '-') + '</td></tr>';
+      });
+      vendorTbody.innerHTML = vHtml || '<tr><td colspan="2" style="text-align:center;">ไม่มีข้อมูลผู้ขาย</td></tr>';
+    }
+
+    if (siteList) {
+      var sHtml = '';
+      (md.sites || []).forEach(function(s) {
+        sHtml += '<li style="background:#F8FAFC; padding:8px 12px; border-radius:6px; border:1px solid var(--border); font-size:13px;">' + escapeHtml(s) + '</li>';
+      });
+      siteList.innerHTML = sHtml || '<li>ไม่มีข้อมูลไซต์</li>';
+    }
+
+    if (branchList) {
+      var bHtml = '';
+      (md.branches || []).forEach(function(b) {
+        bHtml += '<li style="background:#F8FAFC; padding:8px 12px; border-radius:6px; border:1px solid var(--border); font-size:13px;">' + escapeHtml(b) + '</li>';
+      });
+      branchList.innerHTML = bHtml || '<li>ไม่มีข้อมูลสาขา</li>';
+    }
+  }
+
+  function filterMasterVendorList(query) {
+    var q = (query || '').toLowerCase().trim();
+    var rows = document.querySelectorAll('#masterVendorTableBody tr');
+    rows.forEach(function(r) {
+      r.style.display = r.innerText.toLowerCase().indexOf(q) !== -1 ? '' : 'none';
+    });
+  }
+
+  function openAddVendorModal() { openModal('modalAddVendor'); }
+  function openAddSiteModal() { openModal('modalAddSite'); }
+  function openAddBranchModal() {
+    var name = prompt('กรุณาระบุชื่อสาขาใหม่:');
+    if (name && name.trim()) {
+      saveNewBranchName(name.trim());
+    }
+  }
+
+  function saveNewVendor() {
+    var name = document.getElementById('newVendorName').value.trim();
+    var taxId = document.getElementById('newVendorTaxId').value.trim();
+    if (!name) {
+      alertToast('กรุณาระบุชื่อผู้ขาย');
+      return;
+    }
+
+    closeModal('modalAddVendor');
+    showToast('กำลังบันทึกผู้ขายลงชีต DATA...', 'info');
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success) {
+            showToast(res.message, 'success');
+            fetchMasterData();
+          } else {
+            showToast(res.message || 'บันทึกไม่สำเร็จ', 'error');
+          }
+        })
+        .addVendor({ companyName: name, taxId: taxId });
+    }
+  }
+
+  function saveNewSite() {
+    var name = document.getElementById('newSiteName').value.trim();
+    if (!name) {
+      alertToast('กรุณาระบุชื่อโครงการ');
+      return;
+    }
+    closeModal('modalAddSite');
+    showToast('กำลังบันทึกไซต์งาน...', 'info');
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success) {
+            showToast(res.message, 'success');
+            fetchMasterData();
+          } else {
+            showToast(res.message || 'บันทึกไม่สำเร็จ', 'error');
+          }
+        })
+        .addSite({ siteName: name });
+    }
+  }
+
+  function saveNewBranchName(branchName) {
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success) {
+            showToast(res.message, 'success');
+            fetchMasterData();
+          }
+        })
+        .addBranch({ branchName: branchName });
+    }
+  }
+
+  // ============================================================================
+  // REPORTS GENERATOR
+  // ============================================================================
+  function renderActiveReport() {
+    var repType = document.getElementById('reportSelectType').value;
+    var head = document.getElementById('reportTableHead');
+    var body = document.getElementById('reportTableBody');
+
+    document.getElementById('reportGeneratedDate').innerText = 'ข้อมูล ณ วันที่ ' + new Date().toLocaleDateString('th-TH');
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success && res.data) {
+            var data = res.data;
+            if (repType === 'site') {
+              document.getElementById('reportDisplayTitle').innerText = 'รายงานสรุปค่าใช้จ่ายแยกตามโครงการ / ไซต์งาน';
+              head.innerHTML = '<tr><th>โครงการ / ไซต์งาน</th><th class="amount">จำนวนเอกสาร</th><th class="amount">ยอดก่อน VAT</th><th class="amount">VAT 7%</th><th class="amount">ยอดรวมทั้งสิ้น</th></tr>';
+              var bHtml = '';
+              (data.siteReport || []).forEach(function(s) {
+                bHtml += '<tr><td><strong>' + escapeHtml(s.site) + '</strong></td><td class="amount">' + s.count + '</td><td class="amount">' + formatCurrency(s.net) + '</td><td class="amount">' + formatCurrency(s.vat) + '</td><td class="amount" style="font-weight:600;">' + formatCurrency(s.gross) + '</td></tr>';
+              });
+              body.innerHTML = bHtml || '<tr><td colspan="5" style="text-align:center;">ไม่มีข้อมูล</td></tr>';
+            } else if (repType === 'category') {
+              document.getElementById('reportDisplayTitle').innerText = 'รายงานสรุปค่าใช้จ่ายแยกตามหมวดต้นทุน';
+              head.innerHTML = '<tr><th>หมวดค่าใช้จ่าย</th><th class="amount">ยอดเงินรวม</th></tr>';
+              var bHtml = '';
+              (data.categoryReport || []).forEach(function(c) {
+                bHtml += '<tr><td><strong>' + escapeHtml(c.category) + '</strong></td><td class="amount" style="font-weight:600;">' + formatCurrency(c.amount) + '</td></tr>';
+              });
+              body.innerHTML = bHtml || '<tr><td colspan="2" style="text-align:center;">ไม่มีข้อมูล</td></tr>';
+            } else if (repType === 'vendor') {
+              document.getElementById('reportDisplayTitle').innerText = 'รายงานสรุปยอดจัดซื้อแยกตามผู้ขาย / บริษัทคู่ค้า';
+              head.innerHTML = '<tr><th>ชื่อผู้ขาย</th><th class="amount">จำนวนบิล</th><th class="amount">ยอดก่อน VAT</th><th class="amount">VAT 7%</th><th class="amount">ยอดรวมทั้งสิ้น</th></tr>';
+              var bHtml = '';
+              (data.vendorReport || []).forEach(function(v) {
+                bHtml += '<tr><td><strong>' + escapeHtml(v.vendor) + '</strong></td><td class="amount">' + v.count + '</td><td class="amount">' + formatCurrency(v.net) + '</td><td class="amount">' + formatCurrency(v.vat) + '</td><td class="amount" style="font-weight:600;">' + formatCurrency(v.gross) + '</td></tr>';
+              });
+              body.innerHTML = bHtml || '<tr><td colspan="5" style="text-align:center;">ไม่มีข้อมูล</td></tr>';
+            } else if (repType === 'vat') {
+              document.getElementById('reportDisplayTitle').innerText = 'รายงานภาษีซื้อ (VAT Purchase Tax Report)';
+              head.innerHTML = '<tr><th>วันที่</th><th>เลขที่เอกสาร</th><th>ผู้ขาย</th><th>เลขประจำตัวผู้เสียภาษี</th><th class="amount">มูลค่าสินค้า/บริการ</th><th class="amount">จำนวนภาษี (7%)</th><th class="amount">ยอดรวมทั้งสิ้น</th></tr>';
+              var bHtml = '';
+              (data.vatReport || []).forEach(function(vt) {
+                bHtml += '<tr><td>' + escapeHtml(vt.date) + '</td><td><strong>' + escapeHtml(vt.documentNo) + '</strong></td><td>' + escapeHtml(vt.company) + '</td><td>' + escapeHtml(vt.tin) + '</td><td class="amount">' + formatCurrency(vt.net) + '</td><td class="amount" style="color:var(--primary); font-weight:600;">' + formatCurrency(vt.vat) + '</td><td class="amount">' + formatCurrency(vt.gross) + '</td></tr>';
+              });
+              body.innerHTML = bHtml || '<tr><td colspan="7" style="text-align:center;">ไม่มีรายการภาษีซื้อ</td></tr>';
+            }
+          }
+        })
+        .getReports({});
+    }
+  }
+
+  function exportReportCSV() {
+    var table = document.getElementById('reportTable');
+    if (!table) return;
+
+    var csv = [];
+    for (var r = 0; r < table.rows.length; r++) {
+      var row = [];
+      for (var c = 0; c < table.rows[r].cells.length; c++) {
+        var txt = table.rows[r].cells[c].innerText.replace(/"/g, '""');
+        row.push('"' + txt + '"');
+      }
+      csv.push(row.join(','));
+    }
+
+    var csvContent = '\uFEFF' + csv.join('\r\n');
+    var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'Expense_Report_' + new Date().toISOString().split('T')[0] + '.csv';
+    link.click();
+    showToast('ดาวน์โหลดรายงาน CSV สำเร็จ', 'success');
+  }
+
+  // ============================================================================
+  // SETTINGS & SYSTEM INITIALIZATION
+  // ============================================================================
+  function runInitializeSystem() {
+    showToast('กำลังเริ่มต้นระบบและตรวจสอบโครงสร้าง...', 'info');
+    var resultBox = document.getElementById('initResultBox');
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          resultBox.style.display = 'block';
+          if (res && res.success) {
+            showToast(res.message, 'success');
+            var logHtml = '<div style="color:var(--success); font-weight:600; margin-bottom:8px;">' + escapeHtml(res.message) + '</div><ul style="padding-left:20px;">';
+            (res.data.logs || []).forEach(function(l) {
+              logHtml += '<li>' + escapeHtml(l) + '</li>';
+            });
+            logHtml += '</ul>';
+            resultBox.innerHTML = logHtml;
+          } else {
+            resultBox.innerHTML = '<div style="color:var(--error);">' + escapeHtml(res.message) + '</div>';
+          }
+        })
+        .withFailureHandler(function(err) {
+          showToast('เกิดข้อผิดพลาด: ' + err.message, 'error');
+        })
+        .initializeSystem();
+    }
+  }
+
+  function clearSystemCacheAction() {
+    showToast('ล้างแคชระบบเรียบร้อย', 'success');
+    fetchMasterData();
+  }
+
+  // ============================================================================
+  // UTILITY HELPERS
+  // ============================================================================
+  function openModal(id) {
+    var m = document.getElementById(id);
+    if (m) m.classList.add('active');
+  }
+
+  function closeModal(id) {
+    var m = document.getElementById(id);
+    if (m) m.classList.remove('active');
+  }
+
+  function printModalDetail() {
+    window.print();
+  }
+
+  function round2(num) {
+    return Math.round((num + Number.EPSILON) * 100) / 100;
+  }
+
+  function formatCurrency(num) {
+    var val = parseFloat(num) || 0;
+    return '฿' + val.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return str.toString()
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function showToast(message, type) {
+    var container = document.getElementById('toastContainer');
+    if (!container) return;
+
+    var toast = document.createElement('div');
+    toast.className = 'toast ' + (type || 'info');
+    toast.innerHTML = '<span>' + escapeHtml(message) + '</span>';
+    container.appendChild(toast);
+
+    setTimeout(function() {
+      toast.style.opacity = '0';
+      setTimeout(function() {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, 300);
+    }, 4000);
+  }
+
+  function alertToast(msg) {
+    showToast(msg, 'warning');
+  }
+</script>
